@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101124">
+<meta name="author" content="Wolfeus LakeHouse">
+<title>Bubble Pop | Wolfeus LakeHouse</title>
+<style>
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse, #25234e, #080a1b 78%);
+  color: #f1edff;
+  font: bold 14px monospace;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: hidden;
+}
+main {
+  position: relative;
+  width: min(100vw, 66.666vh, 640px);
+  width: min(100vw, 66.666dvh, 640px);
+  aspect-ratio: 16/9;
+  container-type: inline-size;
+  touch-action: none;
+  box-shadow: 0 0 0 1px #464778, 0 10px 70px #0009;
+}
+canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated }
+button {
+  font: inherit;
+  font-size: 4.6cqw;
+  border: 1px solid #595788;
+  border-radius: 4px;
+  background: #222345;
+  color: #eeeaff;
+  cursor: pointer;
+  touch-action: none;
+}
+button:hover, button:focus-visible { outline: 2px solid white; outline-offset: 2px }
+#pause { position: absolute; right: 5%; top: 3%; width: 12%; height: 7% }
+
+
+
+
+#menu { position: absolute; top: 64%; width: 100%; text-align: center; font-size: 3.5cqw }
+#play {
+  display: block;
+  width: 58%;
+  padding: 3.4% 0;
+  margin: 0 auto 6%;
+  border: 0;
+  font-size: 5.4cqw;
+  color: #101225;
+  background: #62f6dc;
+  box-shadow: 0 1.2cqw #287994, 0 2cqw #090a1b;
+}
+#hint { font-size: 3.1cqw; color: #b9b2df; margin-top: 2% }
+footer { position: absolute; bottom: 4%; width: 100%; text-align: center; font-size: 3cqw; letter-spacing: .1em; color: #aba6d2 }
+footer a { color: #edf3ff; display: inline-block; padding: .65em .35em; margin: -.65em -.35em; text-underline-offset: .22em; touch-action: manipulation }
+footer a:hover, footer a:focus-visible { color: #ffda61 }
+</style>
+</head>
+<body>
+<main>
+  <canvas width="960" height="540" aria-label="Bubble Pop. Match three or more bubbles and drop disconnected clusters."></canvas>
+  <button id="pause" aria-label="Pause" hidden>Ⅱ</button>
+  <section id="menu">
+    <button id="play">▶ PLAY</button>
+    <div>← → AIM · SPACE TO SHOOT</div>
+    <div id="hint">DRAG AND RELEASE TO FIRE · P TO PAUSE</div>
+  </section>
+  <footer><a href="https://wolfeusmishra.github.io/apps/#games">← ALL GAMES</a> · WOLFEUS LAKEHOUSE</footer>
+</main>
+<script type="module">
+const canvas = document.querySelector('canvas')
+const ctx = canvas.getContext('2d')
+const menu = document.querySelector('#menu')
+const pauseButton = document.querySelector('#pause')
+const playButton = document.querySelector('#play')
+const footer = document.querySelector('footer')
+const white = '#fff7df', gold = '#ffcf62', mint = '#63ffcc', blue = '#69dfff', pink = '#ff5489'
+const clamp = (x,min,max)=>Math.max(min,Math.min(max,x))
+const keys = new Set(), touches = new Map()
+const recordKey = 'bubble-pop.best'
+let best = 0
+try { best = Number(localStorage.getItem(recordKey)) || 0 } catch {}
+let mode = 'title', score = 0, clock = 0
+function setMode(next) {
+  mode = next
+  keys.clear()
+  touches.clear()
+  menu.hidden = footer.hidden = mode==='play'
+  pauseButton.hidden = mode!=='play'
+  playButton.textContent = mode==='paused' ? '▶ RESUME' : mode==='over' ? '▶ RETRY' : '▶ PLAY'
+}
+function start() {
+  if (mode==='play') return
+  if (mode!=='paused') {
+    score = clock = 0
+    reset()
+  }
+  setMode('play')
+}
+function pause() {
+  if (mode==='play') setMode('paused')
+}
+playButton.onclick = start
+pauseButton.onclick = pause
+window.addEventListener('blur',pause)
+document.addEventListener('visibilitychange',()=>{ if (document.hidden) pause() })
+window.addEventListener('keydown',event=>{
+  if (event.ctrlKey || event.metaKey || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (!['arrowleft','arrowright','arrowdown','arrowup','a','d','s','w','enter',' ','p','escape'].includes(key)) return
+  event.preventDefault()
+  if (event.repeat) return
+  if (key==='p' || key==='escape') {
+    if (mode==='paused') start()
+    else pause()
+  } else if (mode!=='play' && (key==='enter' || key===' ')) start()
+  else if (mode==='play') {
+    keys.add(key)
+    command(key)
+  }
+})
+window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()))
+function position(event) {
+  const box = canvas.getBoundingClientRect()
+  return {x:(event.clientX-box.left)*960/box.width,y:(event.clientY-box.top)*540/box.height}
+}
+canvas.onpointerdown = event=>{
+  if (mode!=='play' || touches.size) return
+  canvas.setPointerCapture(event.pointerId)
+  const pos = position(event)
+  touches.set(event.pointerId,pos)
+  pointer('down',pos,pos)
+}
+canvas.onpointermove = event=>{
+  const origin = touches.get(event.pointerId)
+  if (origin) pointer('move',position(event),origin)
+}
+canvas.onpointerup = event=>{
+  const origin = touches.get(event.pointerId)
+  if (origin) pointer('up',position(event),origin)
+  touches.delete(event.pointerId)
+}
+canvas.onlostpointercapture = event=>touches.delete(event.pointerId)
+function award(points) {
+  score += points
+  if (score>best) {
+    best = score
+    try { localStorage.setItem(recordKey,String(best)) } catch {}
+  }
+}
+function rect(x,y,w,h,color) {
+  ctx.fillStyle = color
+  ctx.fillRect(Math.round(x),Math.round(y),w,h)
+}
+function label(value,x,y,size,color=white) {
+  ctx.fillStyle = color
+  ctx.textAlign = 'center'
+  ctx.font = 'bold '+size+'px monospace'
+  ctx.fillText(value,x,y)
+}
+const letters = {
+  A:[14,17,17,31,17,17,17],B:[30,17,17,30,17,17,30],D:[30,17,17,17,17,17,30],
+  E:[31,16,16,30,16,16,31],F:[31,16,16,30,16,16,16],H:[17,17,17,31,17,17,17],
+  L:[16,16,16,16,16,16,31],M:[17,27,21,21,17,17,17],N:[17,25,25,21,19,19,17],
+  O:[14,17,17,17,17,17,14],P:[30,17,17,30,16,16,16],R:[30,17,17,30,20,18,17],
+  S:[31,16,16,31,1,1,31],T:[31,4,4,4,4,4,4],U:[17,17,17,17,17,17,14],
+  Z:[31,1,2,4,8,16,31]
+}
+function logo() {
+  document.title.split(' | ')[0].toUpperCase().split(' ').forEach((word,index)=>{
+    const scale = Math.min(12,Math.floor(620/(word.length*6-1)))
+    const left = (960-(word.length*6-1)*scale)/2
+    const y = index ? 131 : 55
+    for (const depth of [6,3,0]) {
+      for (let i=0;i<word.length;i++) {
+        letters[word[i]].forEach((bits,row)=>{
+          const color = depth===6 ? '#39235c' : depth===3 ? '#7750a0' : row<2 ? white : index ? gold : mint
+          for (let col=0;col<5;col++) {
+            if (bits & (16>>col)) rect(left+(i*6+col)*scale+6-row,y+row*scale+depth,scale,scale,color)
+          }
+        })
+      }
+    }
+  })
+}
+const colors = [mint,pink,gold,blue,'#b28bff']
+const radius = 15, launchY = 483, line = 430
+let board,shot,current,next,angle,misses,level,offset
+function center(row,col) {
+  return {x:20+col*32+((row+offset)%2)*16,y:75+row*28}
+}
+function slots(row) {
+  return 29-(row+offset)%2
+}
+function randomColor() {
+  const options = [...new Set(board.map(b=>b.color))]
+  return options[Math.floor(Math.random()*options.length)]
+}
+function addRow(row) {
+  for (let col=0;col<slots(row);col++) {
+    const color = colors[Math.floor(Math.random()*Math.min(5,3+level))]
+    board.push({row,col,color,...center(row,col)})
+  }
+}
+function newBoard() {
+  offset = misses = 0
+  board = []
+  for (let r=0;r<Math.min(8,4+level);r++) addRow(r)
+  current = randomColor()
+  next = randomColor()
+  shot = null
+}
+function reset() {
+  angle = 0
+  level = 1
+  newBoard()
+}
+function fire() {
+  if (shot) return
+  shot = {x:480,y:launchY,vx:Math.sin(angle)*480,vy:-Math.cos(angle)*480,color:current}
+}
+function command(key) {
+  if (key===' ' || key==='arrowup' || key==='w') fire()
+}
+function pointer(type,pos) {
+  if (shot) return
+  angle = clamp(Math.atan2(pos.x-480,Math.max(15,launchY-pos.y)),-1.32,1.32)
+  if (type==='up') fire()
+}
+function cluster(start,match) {
+  const found = new Set(start)
+  for (const b of found) {
+    for (const other of board) {
+      if (found.has(other) || (match && other.color!==b.color)) continue
+      if (Math.hypot(other.x-b.x,other.y-b.y)<34) found.add(other)
+    }
+  }
+  return found
+}
+function pushRow() {
+  offset = 1-offset
+  for (const b of board) {
+    b.row++
+    b.y += 28
+  }
+  addRow(0)
+  misses = 0
+}
+function settle() {
+  let nearest = null, distance = Infinity
+  const row = Math.max(0,Math.round((shot.y-75)/28))
+  for (let r=Math.max(0,row-1);r<=row+1;r++) {
+    for (let col=0;col<slots(r);col++) {
+      if (board.some(b=>b.row===r && b.col===col)) continue
+      const p = center(r,col)
+      const d = Math.hypot(p.x-shot.x,p.y-shot.y)
+      if (d<distance) {
+        nearest = {row:r,col,color:shot.color,...p}
+        distance = d
+      }
+    }
+  }
+  if (!nearest) return setMode('over')
+  board.push(nearest)
+  shot = null
+  const group = cluster([nearest],true)
+  if (group.size>=3) {
+    board = board.filter(b=>!group.has(b))
+    const linked = cluster(board.filter(b=>b.row===0),false)
+    award(group.size*10+(board.length-linked.size)*20)
+    board = [...linked]
+  } else if (++misses>=5) pushRow()
+  if (!board.length) {
+    award(250)
+    level++
+    newBoard()
+    return
+  }
+  if (board.some(b=>b.y+radius>=line)) return setMode('over')
+  current = board.some(b=>b.color===next) ? next : randomColor()
+  next = randomColor()
+}
+function update(dt) {
+  if (!shot) {
+    const right = keys.has('arrowright') || keys.has('d')
+    const left = keys.has('arrowleft') || keys.has('a')
+    angle = clamp(angle+(Number(right)-Number(left))*1.75*dt,-1.32,1.32)
+    return
+  }
+  shot.x += shot.vx*dt
+  shot.y += shot.vy*dt
+  if (shot.x<20 || shot.x>940) {
+    shot.x = clamp(shot.x,20,940)
+    shot.vx *= -1
+  }
+  if (shot.y<=75 || board.some(b=>Math.hypot(b.x-shot.x,b.y-shot.y)<=30)) settle()
+}
+function background() {
+  rect(0,0,960,540,'#0e122d')
+  for (let i=0;i<120;i++) rect((i*67)%960,(i*107)%540,2,2,'#393866')
+}
+function bubble(x,y,color,r=radius) {
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.arc(x,y,r,0,Math.PI*2)
+  ctx.fill()
+  ctx.fillStyle = '#ffffffad'
+  ctx.beginPath()
+  ctx.arc(x-r*.33,y-r*.4,r*.23,0,Math.PI*2)
+  ctx.fill()
+  rect(x-r*.28,y+r*.58,r*.56,2,'#24174349')
+}
+function cover() {
+  for (let i=0;i<5;i++) bubble(392+i*44,238,colors[i],20)
+  for (let i=0;i<4;i++) bubble(414+i*44,276,colors[(i+3)%5],20)
+  bubble(480,324+Math.sin(clock*3)*3,pink,17)
+}
+function game() {
+  for (let i=0;i<960;i+=12) rect(i,line,7,2,pink)
+  for (const b of board) bubble(b.x,b.y,b.color)
+  if (!shot) {
+    let x = 480,y = launchY,vx = Math.sin(angle)*9
+    for (let i=0;i<45;i++) {
+      x += vx
+      y -= Math.cos(angle)*9
+      if (x<20 || x>940) {
+        x = clamp(x,20,940)
+        vx *= -1
+      }
+      if (y<75 || board.some(b=>Math.hypot(b.x-x,b.y-y)<30)) break
+      rect(x-1,y-1,3,3,'#fff9')
+    }
+    bubble(480,launchY,current)
+  } else bubble(shot.x,shot.y,shot.color)
+  label('NEXT',52,460,12,white)
+  bubble(52,488,next,12)
+  label('MISSES',830,469,11,white)
+  for (let i=0;i<5;i++) rect(798+i*14,481,10,8,i<misses ? pink : '#373758')
+  hud('LEVEL '+level)
+  label('MATCH 3 OR MORE',480,528,13,blue)
+}
+function hud(detail) {
+  rect(0,0,960,54,'#0b1028')
+  label(String(score).padStart(6,'0'),64,35,20)
+  label(detail,480,33,14,blue)
+}
+function render() {
+  background()
+  if (mode==='title') {
+    label('BEST   '+best,480,34,14,blue)
+    logo()
+    cover()
+  } else if (mode==='play') game()
+  else {
+    rect(0,0,960,540,'#0d1028cc')
+    label(mode==='paused' ? 'PAUSED' : 'GAME OVER',480,147,32,mode==='paused' ? mint : pink)
+    label('SCORE    '+score,480,214,19)
+    label('BEST     '+best,480,252,19,gold)
+  }
+}
+let last = performance.now()
+function frame(now) {
+  let dt = clamp((now-last)/1000,0,.1)
+  last = now
+  if (mode==='title') clock += dt
+  while (mode==='play' && dt>0) {
+    const step = Math.min(dt,1/120)
+    clock += step
+    update(step)
+    dt -= step
+  }
+  render()
+  requestAnimationFrame(frame)
+}
+requestAnimationFrame(frame)
+</script>
+</body>
+</html>
